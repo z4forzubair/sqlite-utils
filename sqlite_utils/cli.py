@@ -31,6 +31,7 @@ from sqlite_utils.db import (
     NoTable,
     NoView,
     PrimaryKeyRequired,
+    jsonify_if_needed,
     quote_identifier,
 )
 from sqlite_utils.plugins import ensure_plugins_loaded, get_plugins, pm
@@ -3351,9 +3352,10 @@ def convert(
     if dry_run:
         # Pull first 20 values for first column and preview them
         def preview(v):
+            # Call fn() for every value and serialize the result like .convert()
             if multi:
-                return json.dumps(fn(v), default=repr, ensure_ascii=False) if v else v
-            return fn(v) if v else v
+                return json.dumps(fn(v), default=repr, ensure_ascii=False)
+            return jsonify_if_needed(fn(v))
 
         db.conn.create_function("preview_transform", 1, preview)
         sql = """

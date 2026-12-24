@@ -126,7 +126,7 @@ def test_convert_dryrun(test_db_and_path):
             db_path,
             "example",
             "dt",
-            "return re.sub('O..', 'OXX', value)",
+            "return re.sub('O..', 'OXX', value) if value else value",
             "--import",
             "re",
             "--dry-run",
@@ -166,7 +166,7 @@ def test_convert_dryrun(test_db_and_path):
             db_path,
             "example",
             "dt",
-            "return re.sub('O..', 'OXX', value)",
+            "return re.sub('O..', 'OXX', value) if value else value",
             "--import",
             "re",
             "--dry-run",
@@ -235,11 +235,11 @@ def test_convert_multi_dryrun(test_db_and_path):
         "\n"
         "\n"
         " --- becomes:\n"
-        "\n"
+        '{"foo": "bar", "baz": 1}\n'
         "\n"
         "None\n"
         " --- becomes:\n"
-        "None\n"
+        '{"foo": "bar", "baz": 1}\n'
         "\n"
         "Would affect 4 rows"
     )
@@ -741,3 +741,31 @@ def test_convert_callable_reference_with_import(fresh_db_and_path):
     # json.loads returns a dict, which sqlite stores as JSON string
     row = db.table("example").get(1)
     assert row["data"] == '{"name": "test"}'
+
+
+@pytest.mark.parametrize(
+    "value,code,expected",
+    (
+        # Falsey values are converted too, so the preview has to show that
+        (0, "value + 1", "1"),
+        ("", "value or 'missing'", "missing"),
+        (None, "value or 'missing'", "missing"),
+        # Return values that .convert() serializes before storing them
+        ("a,b", "value.split(',')", '["a", "b"]'),
+    ),
+)
+def test_convert_dryrun_preview_matches_conversion(
+    fresh_db_and_path, value, code, expected
+):
+    db, db_path = fresh_db_and_path
+    db["example"].insert({"col": value})
+
+    args = ["convert", db_path, "example", "col", code]
+    result = CliRunner().invoke(cli.cli, args + ["--dry-run"], catch_exceptions=False)
+    assert result.exit_code == 0
+    assert result.output == (
+        f"{value}\n --- becomes:\n{expected}\n\nWould affect 1 row\n"
+    )
+
+    assert CliRunner().invoke(cli.cli, args, catch_exceptions=False).exit_code == 0
+    assert str(next(db["example"].rows)["col"]) == expected
